@@ -36,9 +36,7 @@
 <div id="orderList">正在加载订单...</div>
 
 <script>
-  // 拆拼防截断的 Google 脚本接口地址
-  const SCRIPT_ID = 'AKfycbwpdSEIHdp6079_aRqCZEsM_FW255NgARyQReWauivNbfn--SJPq9bQR6E3wK0ogBgS';
-  const GOOGLE_SCRIPT_URL = ['https://', 'https://google.com', '/macros/s/', SCRIPT_ID, '/exec'].join('');
+  const GOOGLE_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbwpdSEIHdp6079_aRqCZEsM_FW255NgARyQReWauivNbfn--SJPq9bQR6E3wK0ogBgS/exec';
   const ADMIN_PWD = '888888';
 
   let allOrders = [];
@@ -52,25 +50,14 @@
     loadOrders();
   };
 
-  // 提取文件ID并拼出真正的 Google 云盘缩略图直链
+  // 正确的 Google Drive 缩略图转换规则
   function formatImgUrl(url) {
-    if (!url || typeof url !== 'string') return '';
+    if (!url || !url.startsWith('http')) return '';
     const match = url.match(/\/d\/([a-zA-Z0-9_-]+)/) || url.match(/id=([a-zA-Z0-9_-]+)/);
     if (match && match[1]) {
-      return ['https://', 'https://google.com', '/thumbnail?id=', match[1], '&sz=w800'].join('');
+      return 'https://google.com' + match[1] + '&sz=w800';
     }
     return url;
-  }
-
-  // 强制转换为北京时间（UTC+8）
-  function formatBeijingTime(timeStr) {
-    if (!timeStr) return '';
-    const date = new Date(timeStr);
-    if (isNaN(date.getTime())) return timeStr;
-    return date.toLocaleString('zh-CN', {
-      timeZone: 'Asia/Shanghai',
-      hour12: false
-    }) + ' (北京时间)';
   }
 
   async function loadOrders() {
@@ -105,7 +92,7 @@
       if (o.status === '已收款待提货') tagClass = 'tag-paid';
       if (o.status === '已核销') tagClass = 'tag-done';
       const displayImg = formatImgUrl(o.imgUrl);
-      const beijingTime = formatBeijingTime(o.createTime);
+      const localTime = o.createTime ? new Date(o.createTime).toLocaleString() : '';
 
       return `
         <div class="order-card">
@@ -117,7 +104,7 @@
             品种：<b>${o.seedType}</b> × ${o.qty}袋 ｜ 应收：<b style="color:#2e7d32;">¥${o.totalPrice}</b><br>
             核销码：<b style="color:#d32f2f;font-size:16px;">${o.verifyCode}</b><br>
             地址：${o.address}<br>
-            时间：${beijingTime}
+            时间：${localTime}
           </div>
           ${displayImg ? `
             <div>
