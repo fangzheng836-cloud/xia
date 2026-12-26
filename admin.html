@@ -37,7 +37,7 @@
 
 <script>
   const GOOGLE_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbwpdSEIHdp6079_aRqCZEsM_FW255NgARyQReWauivNbfn--SJPq9bQR6E3wK0ogBgS/exec';
-  const ADMIN_PWD = '888888'; // 后台密码，可自行修改
+  const ADMIN_PWD = '888888';
 
   let allOrders = [];
 
@@ -50,6 +50,16 @@
     loadOrders();
   };
 
+  // 正确的 Google Drive 缩略图转换规则
+  function formatImgUrl(url) {
+    if (!url || !url.startsWith('http')) return '';
+    const match = url.match(/\/d\/([a-zA-Z0-9_-]+)/) || url.match(/id=([a-zA-Z0-9_-]+)/);
+    if (match && match[1]) {
+      return 'https://google.com' + match[1] + '&sz=w800';
+    }
+    return url;
+  }
+
   async function loadOrders() {
     const container = document.getElementById('orderList');
     container.innerHTML = '正在从 Google 表格加载订单，请稍候...';
@@ -58,7 +68,7 @@
       allOrders = await res.json();
       renderList();
     } catch (err) {
-      container.innerHTML = '<p style="color:red;">加载失败，请确认 Apps Script 已发布新版本：' + err.message + '</p>';
+      container.innerHTML = '<p style="color:red;">加载失败：' + err.message + '</p>';
     }
   }
 
@@ -81,6 +91,8 @@
       let tagClass = 'tag-wait';
       if (o.status === '已收款待提货') tagClass = 'tag-paid';
       if (o.status === '已核销') tagClass = 'tag-done';
+      const displayImg = formatImgUrl(o.imgUrl);
+      const localTime = o.createTime ? new Date(o.createTime).toLocaleString() : '';
 
       return `
         <div class="order-card">
@@ -92,12 +104,12 @@
             品种：<b>${o.seedType}</b> × ${o.qty}袋 ｜ 应收：<b style="color:#2e7d32;">¥${o.totalPrice}</b><br>
             核销码：<b style="color:#d32f2f;font-size:16px;">${o.verifyCode}</b><br>
             地址：${o.address}<br>
-            时间：${o.createTime}
+            时间：${localTime}
           </div>
-          ${o.imgUrl && o.imgUrl.startsWith('http') ? `
+          ${displayImg ? `
             <div>
               <a href="${o.imgUrl}" target="_blank">
-                <img src="${o.imgUrl}" class="receipt-img" title="点击查看大图">
+                <img src="${displayImg}" class="receipt-img" title="点击查看大图">
               </a>
               <div style="font-size:12px;color:#888;">👆 点击图片可放大核对转账细节</div>
             </div>
