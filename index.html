@@ -4,8 +4,6 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>玉米种在线预订与凭证上传</title>
-  <!-- 引入微信云开发 JS SDK -->
-  <script src="https://cloudbase.net"></script>
   <style>
     body { font-family: sans-serif; background: #f5f6f8; margin: 0; padding: 15px; }
     .card { background: #fff; border-radius: 10px; padding: 16px; margin-bottom: 15px; box-shadow: 0 2px 6px rgba(0,0,0,0.05); }
@@ -51,10 +49,10 @@
   <input type="text" id="buyerName" placeholder="请输入真实姓名">
 
   <label>联系电话</label>
-  <input type="tel" id="phone" placeholder="请输入11位手机号">
+  <input type="tel" id="phone" placeholder="请输入手机号">
 
   <label>收货地址或自提网点</label>
-  <input type="text" id="address" placeholder="例如：XX县XX镇农资店自提">
+  <input type="text" id="address" placeholder="请输入收货地址或提货点">
 
   <label>上传转账记录截图（必传）</label>
   <input type="file" id="receiptFile" accept="image/*" onchange="previewImg(event)">
@@ -64,22 +62,9 @@
 </div>
 
 <script>
-  // ⚠️ 把下面引号里的内容替换成你的微信云开发环境ID
-  const ENV_ID = '你的环境ID'; 
-  const app = cloudbase.init({ env: ENV_ID });
-  const auth = app.auth({ persistence: 'local' });
-  const db = app.database();
+  const GOOGLE_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbwpdSEIHdp6079_aRqCZEsM_FW255NgARyQReWauivNbfn--SJPq9bQR6E3wK0ogBgS/exec';
 
   let selectedFile = null;
-
-  // 页面加载时自动匿名登录
-  window.onload = async () => {
-    try {
-      await auth.signInAnonymously();
-    } catch (e) {
-      alert('云服务初始化失败，请检查环境ID是否正确：' + e.message);
-    }
-  };
 
   function calcTotal() {
     const select = document.getElementById('seedType');
@@ -97,8 +82,7 @@
     }
   }
 
-  // 图片自动压缩函数（防止手机原图太大上传慢）
-  function compressImage(file) {
+  function compressToBase64(file) {
     return new Promise((resolve) => {
       const reader = new FileReader();
       reader.readAsDataURL(file);
@@ -113,7 +97,7 @@
           canvas.height = scale < 1 ? img.height * scale : img.height;
           const ctx = canvas.getContext('2d');
           ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-          canvas.toBlob((blob) => resolve(blob), 'image/jpeg', 0.7);
+          resolve(canvas.toDataURL('image/jpeg', 0.7));
         };
       };
     });
@@ -134,36 +118,25 @@
 
     const btn = document.getElementById('submitBtn');
     btn.disabled = true;
-    btn.innerText = '正在压缩并上传凭证...';
+    btn.innerText = '正在上传订单与截图，请稍候...';
 
     try {
-      // 1. 压缩并上传转账截图到云存储
-      const compressedBlob = await compressImage(selectedFile);
-      const cloudPath = `receipts/${Date.now()}_${phone}.jpg`;
-      const uploadRes = await app.uploadFile({
-        cloudPath: cloudPath,
-        filePath: compressedBlob
-      });
-
-      // 2. 生成6位核销码并写入数据库
+      const imageBase64 = await compressToBase64(selectedFile);
       const verifyCode = Math.floor(100000 + Math.random() * 900000).toString();
-      await db.collection('orders').add({
-        seedType,
-        qty,
-        totalPrice,
-        name,
-        phone,
-        address,
-        receiptFileID: uploadRes.fileID,
-        verifyCode: verifyCode,
-        status: '待核对收款', // 状态流转：待核对收款 -> 已收款待提货 -> 已核销
-        createTime: new Date().toLocaleString()
+
+      await fetch(GOOGLE_SCRIPT_URL, {
+        method: 'POST',
+        mode: 'no-cors',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({
+          seedType, qty, totalPrice, name, phone, address, verifyCode, imageBase64
+        })
       });
 
-      alert(`✅ 提交成功！\n您的提货核销码是：【${verifyCode}】\n请截图保存此核销码，财务核对转账后凭此码提货。`);
+      alert(`✅ 提交成功！\n您的提货核销码是：【${verifyCode}】\n请截图保存此核销码，核对转账后凭此码提货。`);
       location.reload();
     } catch (err) {
-      alert('提交失败，请重试：' + err.message);
+      alert('提交失败，请检查网络后重试：' + err.message);
       btn.disabled = false;
       btn.innerText = '提交订单与转账凭证';
     }
