@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>玉米种在线预订与凭证上传</title>
+  <!-- 引入微信云开发 JS SDK -->
+  <script src="https://cloudbase.net"></script>
+  <style>
+    body { font-family: sans-serif; background: #f5f6f8; margin: 0; padding: 15px; }
+    .card { background: #fff; border-radius: 10px; padding: 16px; margin-bottom: 15px; box-shadow: 0 2px 6px rgba(0,0,0,0.05); }
+    h2 { margin-top: 0; font-size: 18px; color: #2e7d32; }
+    label { display: block; margin: 10px 0 5px; font-weight: bold; font-size: 14px; }
+    input, select { width: 100%; padding: 10px; border: 1px solid #ddd; border-radius: 6px; box-sizing: border-box; font-size: 15px; }
+    .price-box { background: #e8f5e9; padding: 12px; border-radius: 6px; margin-top: 12px; color: #1b5e20; font-weight: bold; }
+    .bank-box { background: #fff8e1; padding: 12px; border-radius: 6px; font-size: 14px; line-height: 1.6; border: 1px dashed #ffb300; }
+    button { width: 100%; background: #2e7d32; color: #fff; border: none; padding: 14px; border-radius: 8px; font-size: 16px; font-weight: bold; margin-top: 15px; cursor: pointer; }
+    button:disabled { background: #aaa; }
+    #preview { max-width: 100%; max-height: 200px; margin-top: 10px; display: none; border-radius: 6px; }
+  </style>
+</head>
+<body>
+
+<div class="card">
+  <h2>🌽 优质玉米种预订</h2>
+  <label>选择品种</label>
+  <select id="seedType" onchange="calcTotal()">
+    <option value="冠玉211" data-price="65">冠玉211（65元/袋）</option>
+    <option value="冠玉215" data-price="68">冠玉215（68元/袋）</option>
+  </select>
+
+  <label>购买袋数</label>
+  <input type="number" id="qty" value="10" min="1" oninput="calcTotal()">
+
+  <div class="price-box">应付总金额：<span id="totalPrice">650</span> 元</div>
+</div>
+
+<div class="card">
+  <h2>🏦 第一步：线下转账</h2>
+  <div class="bank-box">
+    请转账至以下账户（转账时请备注姓名）：<br>
+    <b>户名：</b>山东冠丰种业（示例）<br>
+    <b>账号：</b>6222 0216 0000 1234 567<br>
+    <b>开户行：</b>中国工商银行XX支行
+  </div>
+</div>
+
+<div class="card">
+  <h2>📝 第二步：填写信息并上传转账截图</h2>
+  <label>收货人/提货人姓名</label>
+  <input type="text" id="buyerName" placeholder="请输入真实姓名">
+
+  <label>联系电话</label>
+  <input type="tel" id="phone" placeholder="请输入11位手机号">
+
+  <label>收货地址或自提网点</label>
+  <input type="text" id="address" placeholder="例如：XX县XX镇农资店自提">
+
+  <label>上传转账记录截图（必传）</label>
+  <input type="file" id="receiptFile" accept="image/*" onchange="previewImg(event)">
+  <img id="preview" />
+
+  <button id="submitBtn" onclick="submitOrder()">提交订单与转账凭证</button>
+</div>
+
+<script>
+  // ⚠️ 把下面引号里的内容替换成你的微信云开发环境ID
+  const ENV_ID = '你的环境ID'; 
+  const app = cloudbase.init({ env: ENV_ID });
+  const auth = app.auth({ persistence: 'local' });
+  const db = app.database();
+
+  let selectedFile = null;
+
+  // 页面加载时自动匿名登录
+  window.onload = async () => {
+    try {
+      await auth.signInAnonymously();
+    } catch (e) {
+      alert('云服务初始化失败，请检查环境ID是否正确：' + e.message);
+    }
+  };
+
+  function calcTotal() {
+    const select = document.getElementById('seedType');
+    const price = Number(select.options[select.selectedIndex].getAttribute('data-price'));
+    const qty = Number(document.getElementById('qty').value) || 0;
+    document.getElementById('totalPrice').innerText = price * qty;
+  }
+
+  function previewImg(e) {
+    selectedFile = e.target.files[0];
+    if (selectedFile) {
+      const img = document.getElementById('preview');
+      img.src = URL.createObjectURL(selectedFile);
+      img.style.display = 'block';
+    }
+  }
+
+  // 图片自动压缩函数（防止手机原图太大上传慢）
+  function compressImage(file) {
+    return new Promise((resolve) => {
+      const reader = new FileReader();
+      reader.readAsDataURL(file);
+      reader.onload = (event) => {
+        const img = new Image();
+        img.src = event.target.result;
+        img.onload = () => {
+          const canvas = document.createElement('canvas');
+          const maxWidth = 800;
+          const scale = maxWidth / img.width;
+          canvas.width = scale < 1 ? maxWidth : img.width;
+          canvas.height = scale < 1 ? img.height * scale : img.height;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          canvas.toBlob((blob) => resolve(blob), 'image/jpeg', 0.7);
+        };
+      };
+    });
+  }
+
+  async function submitOrder() {
+    const name = document.getElementById('buyerName').value.trim();
+    const phone = document.getElementById('phone').value.trim();
+    const address = document.getElementById('address').value.trim();
+    const seedType = document.getElementById('seedType').value;
+    const qty = Number(document.getElementById('qty').value);
+    const totalPrice = Number(document.getElementById('totalPrice').innerText);
+
+    if (!name || !phone || !address || !selectedFile) {
+      alert('请把姓名、电话、地址填完整，并上传转账截图！');
+      return;
+    }
+
+    const btn = document.getElementById('submitBtn');
+    btn.disabled = true;
+    btn.innerText = '正在压缩并上传凭证...';
+
+    try {
+      // 1. 压缩并上传转账截图到云存储
+      const compressedBlob = await compressImage(selectedFile);
+      const cloudPath = `receipts/${Date.now()}_${phone}.jpg`;
+      const uploadRes = await app.uploadFile({
+        cloudPath: cloudPath,
+        filePath: compressedBlob
+      });
+
+      // 2. 生成6位核销码并写入数据库
+      const verifyCode = Math.floor(100000 + Math.random() * 900000).toString();
+      await db.collection('orders').add({
+        seedType,
+        qty,
+        totalPrice,
+        name,
+        phone,
+        address,
+        receiptFileID: uploadRes.fileID,
+        verifyCode: verifyCode,
+        status: '待核对收款', // 状态流转：待核对收款 -> 已收款待提货 -> 已核销
+        createTime: new Date().toLocaleString()
+      });
+
+      alert(`✅ 提交成功！\n您的提货核销码是：【${verifyCode}】\n请截图保存此核销码，财务核对转账后凭此码提货。`);
+      location.reload();
+    } catch (err) {
+      alert('提交失败，请重试：' + err.message);
+      btn.disabled = false;
+      btn.innerText = '提交订单与转账凭证';
+    }
+  }
+</script>
+</body>
+</html>
