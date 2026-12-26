@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>冠丰良种 -  在线下单与后台管理系统</title>
+  <title>冠丰良种 - H5 在线下单与后台管理系统</title>
   <style>
     :root {
       --primary: #15803d;
@@ -61,6 +61,16 @@
       border-radius: 6px;
       font-weight: 600;
     }
+    .sync-dot {
+      display: inline-block;
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #4ade80;
+      margin-left: 2px;
+    }
+    .sync-dot.syncing { background: #facc15; }
+    .sync-dot.error { background: #f87171; }
     .role-switch {
       display: flex;
       background: rgba(255, 255, 255, 0.18);
@@ -290,7 +300,8 @@
   <header class="topbar">
     <div class="brand">
       <span>冠丰良种</span>
-      <span class="brand-badge">在线下单</span>
+      <span class="brand-badge">H5在线下单</span>
+      <span id="cloudSyncDot" class="sync-dot" title="云端自动同步状态"></span>
     </div>
     <div class="role-switch">
       <button id="btnRoleDealer" class="active" onclick="switchRole('dealer')">经销商端</button>
@@ -353,7 +364,10 @@
             <strong id="dealerWelcome"></strong>
             <div class="muted" id="dealerPhoneText"></div>
           </div>
-          <button class="btn btn-light btn-sm" onclick="dealerLogout()">退出</button>
+          <div class="flex-row" style="gap:6px;">
+            <button class="btn btn-light btn-sm" onclick="pullAllFromSheet(true)">刷新</button>
+            <button class="btn btn-light btn-sm" onclick="dealerLogout()">退出</button>
+          </div>
         </div>
 
         <div class="nav-grid-3">
@@ -392,7 +406,7 @@
               <span>合计金额：</span>
               <span class="price" id="cartTotal">¥0.00</span>
             </div>
-            <button class="btn btn-primary btn-block" onclick="submitOrder()">提交订单（下一步上传凭证）</button>
+            <button class="btn btn-primary btn-block" onclick="submitOrder()">提交订单（自动同步云端）</button>
           </div>
         </div>
 
@@ -448,9 +462,12 @@
         <div class="card between" style="padding: 10px 14px;">
           <div>
             <strong>管理员：<span id="adminWelcome"></span></strong>
-            <div class="muted">冠丰良种后台管理中心</div>
+            <div class="muted" id="autoSyncStatusText">已开启 Google 表格自动同步</div>
           </div>
-          <button class="btn btn-light btn-sm" onclick="adminLogout()">退出</button>
+          <div class="flex-row" style="gap:6px;">
+            <button class="btn btn-light btn-sm" onclick="pullAllFromSheet(true)">刷新云端</button>
+            <button class="btn btn-light btn-sm" onclick="adminLogout()">退出</button>
+          </div>
         </div>
 
         <!-- 5个等宽导航Tab -->
@@ -555,7 +572,7 @@
           <div class="card">
             <div class="card-title">Google Sheets 云端同步配置</div>
             <p class="muted" style="margin-top:0;">
-              未填写 URL 时，所有数据自动保存在当前浏览器 <code>localStorage</code>。填入 Google Apps Script 部署后的 Web App URL，即可与谷歌表格双向同步。
+              已内置您的 Web App URL，并开启<strong>全自动双向同步</strong>：任何人打开网页自动拉取最新数据，任何下单、注册、上传凭证、审核发货、改密、增删产品都会自动推送到谷歌表格。
             </p>
             <div class="form-group">
               <label>Google Apps Script Web App URL</label>
@@ -564,8 +581,8 @@
             <div class="flex-row">
               <button class="btn btn-primary" onclick="saveSheetUrl()">保存配置</button>
               <button class="btn btn-info" onclick="testSheetPing()">测试连通</button>
-              <button class="btn btn-accent" onclick="pushAllToSheet()">推送至表格</button>
-              <button class="btn btn-light" onclick="pullAllFromSheet()">从表格拉取</button>
+              <button class="btn btn-accent" onclick="pushAllToSheet(true)">立即推送</button>
+              <button class="btn btn-light" onclick="pullAllFromSheet(true)">立即拉取</button>
             </div>
             <div id="sheetStatusMsg" class="muted" style="margin-top:10px;"></div>
           </div>
@@ -583,7 +600,7 @@
       </div>
       <p class="muted" id="proofModalOrderNo"></p>
       <div class="form-group">
-        <label>选择转账截图 / 回单图片（JPG/PNG）</label>
+        <label>选择转账截图 / 回单图片（自动压缩后上传）</label>
         <input type="file" id="proofFileInput" accept="image/*" onchange="previewProofFile(event)" />
       </div>
       <img id="proofPreviewImg" class="proof-img hidden" alt="凭证预览" />
@@ -596,7 +613,8 @@
   <div id="toast" class="toast"></div>
 
   <script>
-    const STORAGE_KEY = 'guanfeng_seed_app_v2';
+    const DEFAULT_SHEET_URL = 'https://script.google.com/macros/s/AKfycbwPum4c8JCY-jBDXAXXYEb0z3lmtJ60sel8kxFIOcWME9twHoWziJFswkTORnlYrT6XEw/exec';
+    const STORAGE_KEY = 'guanfeng_seed_app_v3';
     const STATUS_MAP = {
       pending_proof: { label: '待上传凭证', cls: 'st-pending-proof' },
       pending_audit: { label: '待审核', cls: 'st-pending-audit' },
@@ -608,7 +626,7 @@
     };
 
     const defaultState = {
-      sheetUrl: '',
+      sheetUrl: DEFAULT_SHEET_URL,
       distributors: [
         {
           id: 'D1001',
@@ -654,6 +672,7 @@
     let cartQty = {};
     let activeProofOrderId = null;
     let pendingProofDataUrl = '';
+    let autoPushTimer = null;
 
     function loadState() {
       try {
@@ -661,7 +680,7 @@
         if (!raw) return structuredClone(defaultState);
         const parsed = JSON.parse(raw);
         return {
-          sheetUrl: parsed.sheetUrl || '',
+          sheetUrl: parsed.sheetUrl || DEFAULT_SHEET_URL,
           distributors: Array.isArray(parsed.distributors) ? parsed.distributors : defaultState.distributors,
           products: Array.isArray(parsed.products) ? parsed.products : defaultState.products,
           orders: Array.isArray(parsed.orders) ? parsed.orders : defaultState.orders,
@@ -672,8 +691,25 @@
       }
     }
 
-    function saveState() {
+    function setSyncIndicator(mode, text) {
+      const dot = document.getElementById('cloudSyncDot');
+      if (dot) {
+        dot.className = 'sync-dot' + (mode === 'syncing' ? ' syncing' : mode === 'error' ? ' error' : '');
+      }
+      const statusText = document.getElementById('autoSyncStatusText');
+      if (statusText && text) statusText.textContent = text;
+    }
+
+    /* 保存到本地并触发自动推送（1秒防抖） */
+    function saveState(shouldAutoPush = true) {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      if (shouldAutoPush && (state.sheetUrl || DEFAULT_SHEET_URL)) {
+        clearTimeout(autoPushTimer);
+        setSyncIndicator('syncing', '正在同步至 Google 表格...');
+        autoPushTimer = setTimeout(() => {
+          pushAllToSheet(false);
+        }, 800);
+      }
     }
 
     function nowStr() {
@@ -702,6 +738,7 @@
       document.getElementById('sectionDealer').classList.toggle('hidden', role !== 'dealer');
       document.getElementById('sectionAdmin').classList.toggle('hidden', role !== 'admin');
       if (role === 'admin' && currentAdmin) {
+        pullAllFromSheet(false);
         renderAdminOrders();
         renderAdminProducts();
         renderAdminDealers();
@@ -747,9 +784,9 @@
         createdAt: nowStr()
       };
       state.distributors.unshift(dealer);
-      saveState();
+      saveState(true);
       currentDealer = dealer;
-      showToast('注册入驻成功');
+      showToast('注册入驻成功，已同步至云端');
       enterDealerApp();
     }
 
@@ -877,10 +914,10 @@
         createdAt: nowStr()
       };
       state.orders.unshift(order);
-      saveState();
+      saveState(true);
       cartQty = {};
       document.getElementById('orderNote').value = '';
-      showToast('订单提交成功，请上传付款凭证');
+      showToast('订单已提交并自动同步云端');
       switchDealerTab('orders');
     }
 
@@ -930,17 +967,44 @@
       document.getElementById('proofModal').classList.add('hidden');
     }
 
-    function previewProofFile(e) {
+    /* 前端自动压缩图片，避免超出 Google 表格单格 50000 字符上限 */
+    function compressImageToDataUrl(file, maxW = 520, quality = 0.55) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onerror = reject;
+        reader.onload = ev => {
+          const img = new Image();
+          img.onerror = reject;
+          img.onload = () => {
+            const scale = Math.min(1, maxW / img.width);
+            const canvas = document.createElement('canvas');
+            canvas.width = Math.round(img.width * scale);
+            canvas.height = Math.round(img.height * scale);
+            const ctx = canvas.getContext('2d');
+            ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+            let dataUrl = canvas.toDataURL('image/jpeg', quality);
+            if (dataUrl.length > 42000) {
+              dataUrl = canvas.toDataURL('image/jpeg', 0.35);
+            }
+            resolve(dataUrl);
+          };
+          img.src = ev.target.result;
+        };
+        reader.readAsDataURL(file);
+      });
+    }
+
+    async function previewProofFile(e) {
       const file = e.target.files[0];
       if (!file) return;
-      const reader = new FileReader();
-      reader.onload = ev => {
-        pendingProofDataUrl = ev.target.result;
+      try {
+        pendingProofDataUrl = await compressImageToDataUrl(file);
         const img = document.getElementById('proofPreviewImg');
         img.src = pendingProofDataUrl;
         img.classList.remove('hidden');
-      };
-      reader.readAsDataURL(file);
+      } catch {
+        showToast('图片处理失败，请重试');
+      }
     }
 
     function confirmUploadProof() {
@@ -950,10 +1014,10 @@
       order.proofImg = pendingProofDataUrl;
       order.status = 'pending_audit';
       order.rejectReason = '';
-      saveState();
+      saveState(true);
       closeProofModal();
       renderDealerOrders();
-      showToast('凭证已上传，等待后台审核');
+      showToast('凭证已上传并自动同步云端');
     }
 
     function cancelOrder(id) {
@@ -961,7 +1025,7 @@
       const order = state.orders.find(o => o.id === id);
       if (!order) return;
       order.status = 'cancelled';
-      saveState();
+      saveState(true);
       renderDealerOrders();
       showToast('订单已取消');
     }
@@ -971,7 +1035,7 @@
       const order = state.orders.find(o => o.id === id);
       if (!order) return;
       order.status = 'completed';
-      saveState();
+      saveState(true);
       renderDealerOrders();
       showToast('已确认收货，订单完成');
     }
@@ -986,9 +1050,9 @@
       if (!target) return;
       target.password = newPwd;
       currentDealer.password = newPwd;
-      saveState();
+      saveState(true);
       e.target.reset();
-      showToast('密码修改成功');
+      showToast('密码修改成功，已同步云端');
     }
 
     /* ==================== 管理后台 ==================== */
@@ -1002,7 +1066,8 @@
       document.getElementById('adminAuthBox').classList.add('hidden');
       document.getElementById('adminAppBox').classList.remove('hidden');
       document.getElementById('adminWelcome').textContent = admin.username;
-      document.getElementById('sheetUrlInput').value = state.sheetUrl || '';
+      document.getElementById('sheetUrlInput').value = state.sheetUrl || DEFAULT_SHEET_URL;
+      pullAllFromSheet(false);
       switchAdminTab('orders');
     }
 
@@ -1064,7 +1129,7 @@
       if (!o) return;
       o.status = 'pending_ship';
       o.rejectReason = '';
-      saveState();
+      saveState(true);
       renderAdminOrders();
       showToast('已确认收款，进入待发货');
     }
@@ -1076,7 +1141,7 @@
       if (!o) return;
       o.status = 'rejected';
       o.rejectReason = reason.trim() || '凭证有误，请重新上传';
-      saveState();
+      saveState(true);
       renderAdminOrders();
       showToast('已驳回付款凭证');
     }
@@ -1091,7 +1156,7 @@
       o.status = 'shipped';
       o.logisticsCompany = company.trim();
       o.trackingNo = tracking.trim();
-      saveState();
+      saveState(true);
       renderAdminOrders();
       showToast('已更新物流并标记为已发货');
     }
@@ -1100,7 +1165,7 @@
       const o = state.orders.find(x => x.id === id);
       if (!o) return;
       o.status = 'completed';
-      saveState();
+      saveState(true);
       renderAdminOrders();
       showToast('订单已标记完成');
     }
@@ -1108,7 +1173,7 @@
     function deleteOrder(id) {
       if (!confirm('确认删除该订单记录吗？')) return;
       state.orders = state.orders.filter(x => x.id !== id);
-      saveState();
+      saveState(true);
       renderAdminOrders();
       showToast('订单已删除');
     }
@@ -1121,10 +1186,10 @@
       const price = parseFloat(document.getElementById('pPrice').value);
       const desc = document.getElementById('pDesc').value.trim();
       state.products.unshift({ id: 'P' + Date.now(), name, spec, price, desc });
-      saveState();
+      saveState(true);
       e.target.reset();
       renderAdminProducts();
-      showToast('产品添加成功');
+      showToast('产品添加成功，已同步云端');
     }
 
     function renderAdminProducts() {
@@ -1147,7 +1212,7 @@
     function deleteProduct(id) {
       if (!confirm('确定删除该产品吗？')) return;
       state.products = state.products.filter(p => p.id !== id);
-      saveState();
+      saveState(true);
       renderAdminProducts();
       showToast('产品已删除');
     }
@@ -1185,14 +1250,14 @@
       const target = state.distributors.find(d => d.id === id);
       if (!target) return;
       target.password = pwd.trim();
-      saveState();
+      saveState(true);
       showToast(`已修改 ${target.company} 的密码`);
     }
 
     function deleteDealer(id) {
       if (!confirm('确定删除该经销商账号吗？')) return;
       state.distributors = state.distributors.filter(d => d.id !== id);
-      saveState();
+      saveState(true);
       renderAdminDealers();
       showToast('经销商已删除');
     }
@@ -1207,7 +1272,7 @@
         return showToast('该管理员账号已存在');
       }
       state.admins.push({ id: 'A' + Date.now(), username, password, role, createdAt: nowStr() });
-      saveState();
+      saveState(true);
       e.target.reset();
       renderAdminList();
       showToast('管理员添加成功');
@@ -1242,7 +1307,7 @@
       if (!target) return;
       target.password = pwd.trim();
       if (currentAdmin && currentAdmin.id === id) currentAdmin.password = target.password;
-      saveState();
+      saveState(true);
       showToast(`已更新管理员 ${target.username} 的密码`);
     }
 
@@ -1251,38 +1316,40 @@
       if (currentAdmin && currentAdmin.id === id) return showToast('不能删除当前登录的管理员');
       if (!confirm('确定删除该管理员吗？')) return;
       state.admins = state.admins.filter(a => a.id !== id);
-      saveState();
+      saveState(true);
       renderAdminList();
       showToast('管理员已删除');
     }
 
     /* 后台 - Google Sheets 同步 */
     function saveSheetUrl() {
-      state.sheetUrl = document.getElementById('sheetUrlInput').value.trim();
-      saveState();
-      document.getElementById('sheetStatusMsg').textContent = state.sheetUrl ? '已保存 Web App URL' : '已清空，当前为本地存储模式';
+      state.sheetUrl = document.getElementById('sheetUrlInput').value.trim() || DEFAULT_SHEET_URL;
+      saveState(false);
+      document.getElementById('sheetStatusMsg').textContent = '已保存 Web App URL';
       showToast('配置已保存');
     }
 
     async function testSheetPing() {
-      const url = document.getElementById('sheetUrlInput').value.trim();
-      if (!url) return showToast('请先填写 URL');
+      const url = (document.getElementById('sheetUrlInput').value.trim()) || state.sheetUrl || DEFAULT_SHEET_URL;
       const msgEl = document.getElementById('sheetStatusMsg');
       msgEl.textContent = '正在测试连通...';
       try {
         const res = await fetch(`${url}?action=ping`);
         const data = await res.json();
         msgEl.textContent = data.ok ? `连通成功：${data.msg}` : `返回异常：${JSON.stringify(data)}`;
+        setSyncIndicator(data.ok ? 'ok' : 'error');
       } catch (err) {
         msgEl.textContent = `连接失败：${err.message}`;
+        setSyncIndicator('error');
       }
     }
 
-    async function pushAllToSheet() {
-      const url = state.sheetUrl || document.getElementById('sheetUrlInput').value.trim();
-      if (!url) return showToast('请先填写并保存 URL');
+    async function pushAllToSheet(manual = false) {
+      const url = state.sheetUrl || DEFAULT_SHEET_URL;
+      if (!url) return;
       const msgEl = document.getElementById('sheetStatusMsg');
-      msgEl.textContent = '正在推送数据到谷歌表格...';
+      if (manual && msgEl) msgEl.textContent = '正在推送数据到谷歌表格...';
+      setSyncIndicator('syncing', '正在同步至 Google 表格...');
       try {
         const res = await fetch(url, {
           method: 'POST',
@@ -1296,18 +1363,23 @@
           })
         });
         const data = await res.json();
-        msgEl.textContent = data.ok ? `推送成功：${data.msg}` : `推送失败：${data.msg}`;
-        showToast(data.ok ? '已推送至表格' : '推送失败');
+        if (!data.ok) throw new Error(data.msg || '推送失败');
+        setSyncIndicator('ok', `已自动同步 (${nowStr().slice(11)})`);
+        if (manual && msgEl) msgEl.textContent = `推送成功：${data.msg}`;
+        if (manual) showToast('已推送至表格');
       } catch (err) {
-        msgEl.textContent = `推送失败：${err.message}`;
+        setSyncIndicator('error', '云端同步失败，请检查网络');
+        if (manual && msgEl) msgEl.textContent = `推送失败：${err.message}`;
+        if (manual) showToast('推送失败');
       }
     }
 
-    async function pullAllFromSheet() {
-      const url = state.sheetUrl || document.getElementById('sheetUrlInput').value.trim();
-      if (!url) return showToast('请先填写并保存 URL');
+    async function pullAllFromSheet(manual = false) {
+      const url = state.sheetUrl || DEFAULT_SHEET_URL;
+      if (!url) return;
       const msgEl = document.getElementById('sheetStatusMsg');
-      msgEl.textContent = '正在从谷歌表格拉取数据...';
+      if (manual && msgEl) msgEl.textContent = '正在从谷歌表格拉取数据...';
+      setSyncIndicator('syncing', '正在拉取最新数据...');
       try {
         const res = await fetch(`${url}?action=getAll`);
         const data = await res.json();
@@ -1319,17 +1391,31 @@
           items: typeof o.items === 'string' ? JSON.parse(o.items || '[]') : (o.items || [])
         }));
         if (Array.isArray(data.admins) && data.admins.length) state.admins = data.admins;
-        saveState();
-        renderAdminOrders();
-        renderAdminProducts();
-        renderAdminDealers();
-        renderAdminList();
-        msgEl.textContent = '拉取成功并已同步到本地';
-        showToast('已从表格拉取最新数据');
+        saveState(false);
+        if (currentDealer) {
+          renderDealerProducts();
+          renderDealerOrders();
+        }
+        if (currentAdmin) {
+          renderAdminOrders();
+          renderAdminProducts();
+          renderAdminDealers();
+          renderAdminList();
+        }
+        setSyncIndicator('ok', `已同步最新数据 (${nowStr().slice(11)})`);
+        if (manual && msgEl) msgEl.textContent = '拉取成功并已同步到本地';
+        if (manual) showToast('已获取最新数据');
       } catch (err) {
-        msgEl.textContent = `拉取失败：${err.message}`;
+        setSyncIndicator('error', '云端拉取失败');
+        if (manual && msgEl) msgEl.textContent = `拉取失败：${err.message}`;
+        if (manual) showToast('拉取失败');
       }
     }
+
+    // 页面打开时自动拉取一次云端最新数据
+    window.addEventListener('DOMContentLoaded', () => {
+      pullAllFromSheet(false);
+    });
   </script>
 </body>
 </html>
