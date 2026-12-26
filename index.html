@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>冠丰良种 -  在线下单与后台管理系统</title>
+  <title>冠丰良种 - H5 在线下单与后台管理系统</title>
   <style>
     :root {
       --primary: #15803d;
@@ -127,6 +127,20 @@
     input:focus, select:focus, textarea:focus {
       border-color: var(--primary);
       box-shadow: 0 0 0 2px rgba(21, 128, 61, 0.12);
+    }
+    .qty-input {
+      width: 68px;
+      padding: 5px 6px;
+      text-align: center;
+      font-weight: 700;
+      font-size: 14px;
+      border-radius: 6px;
+      -moz-appearance: textfield;
+    }
+    .qty-input::-webkit-outer-spin-button,
+    .qty-input::-webkit-inner-spin-button {
+      -webkit-appearance: none;
+      margin: 0;
     }
 
     /* 按钮 */
@@ -276,7 +290,7 @@
   <header class="topbar">
     <div class="brand">
       <span>冠丰良种</span>
-      <span class="brand-badge">在线下单</span>
+      <span class="brand-badge">H5在线下单</span>
     </div>
     <div class="role-switch">
       <button id="btnRoleDealer" class="active" onclick="switchRole('dealer')">经销商端</button>
@@ -360,7 +374,7 @@
           <div class="card">
             <div class="card-title">
               <span>产品目录</span>
-              <span class="muted">勾选数量后点击提交</span>
+              <span class="muted">可直接输入数量或点 +/-</span>
             </div>
             <div id="dealerProductList"></div>
           </div>
@@ -765,7 +779,7 @@
       if (tab === 'orders') renderDealerOrders();
     }
 
-    /* 经销商端 - 商品与下单 */
+    /* 经销商端 - 商品与下单（支持直接输入数量） */
     function renderDealerProducts() {
       const box = document.getElementById('dealerProductList');
       if (!state.products.length) {
@@ -785,10 +799,20 @@
             </div>
             <div class="between" style="margin-top:8px;">
               <span class="muted">订购数量（件/袋）</span>
-              <div class="flex-row">
-                <button class="btn btn-light btn-sm" onclick="changeQty('${p.id}', -1)">-</button>
-                <span style="min-width:26px; text-align:center; font-weight:700;">${q}</span>
-                <button class="btn btn-primary btn-sm" onclick="changeQty('${p.id}', 1)">+</button>
+              <div class="flex-row" style="gap:6px;">
+                <button type="button" class="btn btn-light btn-sm" onclick="changeQty('${p.id}', -1)">-</button>
+                <input
+                  type="number"
+                  min="0"
+                  step="1"
+                  inputmode="numeric"
+                  class="qty-input"
+                  id="qty_${p.id}"
+                  value="${q}"
+                  oninput="setQty('${p.id}', this.value)"
+                  onblur="normalizeQty('${p.id}', this)"
+                />
+                <button type="button" class="btn btn-primary btn-sm" onclick="changeQty('${p.id}', 1)">+</button>
               </div>
             </div>
           </div>
@@ -798,8 +822,23 @@
     }
 
     function changeQty(pid, delta) {
-      cartQty[pid] = Math.max(0, (cartQty[pid] || 0) + delta);
-      renderDealerProducts();
+      const next = Math.max(0, (cartQty[pid] || 0) + delta);
+      cartQty[pid] = next;
+      const input = document.getElementById(`qty_${pid}`);
+      if (input) input.value = next;
+      updateCartTotal();
+    }
+
+    function setQty(pid, rawVal) {
+      const n = parseInt(rawVal, 10);
+      cartQty[pid] = (!isNaN(n) && n > 0) ? n : 0;
+      updateCartTotal();
+    }
+
+    function normalizeQty(pid, inputEl) {
+      const val = cartQty[pid] || 0;
+      inputEl.value = val;
+      updateCartTotal();
     }
 
     function updateCartTotal() {
