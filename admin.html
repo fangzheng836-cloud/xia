@@ -3,21 +3,21 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>玉米种订单审核与核销后台</title>
-  <script src="https://cloudbase.net"></script>
+  <title>玉米种订单审核与核销台</title>
   <style>
     body { font-family: sans-serif; background: #f0f2f5; margin: 0; padding: 15px; }
     .header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px; }
     .search-bar { display: flex; gap: 8px; margin-bottom: 15px; }
-    input { flex: 1; padding: 10px; border: 1px solid #ccc; border-radius: 6px; }
+    input { flex: 1; padding: 10px; border: 1px solid #ccc; border-radius: 6px; font-size: 15px; }
     .order-card { background: #fff; border-radius: 8px; padding: 15px; margin-bottom: 12px; box-shadow: 0 1px 4px rgba(0,0,0,0.08); }
     .tag { display: inline-block; padding: 3px 8px; border-radius: 4px; font-size: 12px; font-weight: bold; }
     .tag-wait { background: #fff3e0; color: #e65100; }
     .tag-paid { background: #e3f2fd; color: #1565c0; }
     .tag-done { background: #e8f5e9; color: #2e7d32; }
-    .receipt-img { width: 100px; height: 100px; object-fit: cover; border-radius: 6px; border: 1px solid #ddd; margin-top: 8px; cursor: pointer; }
+    .receipt-img { width: 110px; height: 110px; object-fit: cover; border-radius: 6px; border: 1px solid #ddd; margin-top: 8px; cursor: pointer; }
     .btn-group { margin-top: 12px; display: flex; gap: 10px; }
-    button { padding: 8px 14px; border: none; border-radius: 6px; color: #fff; font-weight: bold; cursor: pointer; }
+    button { padding: 9px 14px; border: none; border-radius: 6px; color: #fff; font-weight: bold; cursor: pointer; font-size: 14px; }
+    button:disabled { background: #aaa !important; cursor: not-allowed; }
     .btn-approve { background: #1976d2; }
     .btn-verify { background: #2e7d32; }
   </style>
@@ -25,62 +25,55 @@
 <body>
 
 <div class="header">
-  <h2 style="margin:0;">📋 订单审核与核销台</h2>
+  <h2 style="margin:0; font-size:19px;">📋 订单审核与核销台</h2>
   <button style="background:#555;" onclick="loadOrders()">刷新列表</button>
 </div>
 
 <div class="search-bar">
-  <input type="text" id="searchInput" placeholder="输入手机号或6位核销码搜索..." oninput="renderList()">
+  <input type="text" id="searchInput" placeholder="输入手机号、姓名或6位核销码搜索..." oninput="renderList()">
 </div>
 
 <div id="orderList">正在加载订单...</div>
 
 <script>
-  // ⚠️ 同样替换成你的微信云开发环境ID
-  const ENV_ID = '你的环境ID'; 
-  const ADMIN_PWD = '888888'; // 简易后台密码，可自行修改
+  const GOOGLE_SCRIPT_URL = 'https://google.com';
+  const ADMIN_PWD = '888888'; // 后台密码，可自行修改
 
-  const app = cloudbase.init({ env: ENV_ID });
-  const auth = app.auth({ persistence: 'local' });
-  const db = app.database();
   let allOrders = [];
 
-  window.onload = async () => {
+  window.onload = () => {
     const pwd = prompt('请输入管理员核销密码：');
     if (pwd !== ADMIN_PWD) {
-      document.body.innerHTML = '<h3 style="padding:20px;color:red;">密码错误，无权访问！</h3>';
+      document.body.innerHTML = '<h3 style="padding:20px;color:red;">密码错误，刷新页面重新输入！</h3>';
       return;
     }
-    await auth.signInAnonymously();
     loadOrders();
   };
 
   async function loadOrders() {
-    document.getElementById('orderList').innerHTML = '加载中...';
-    const res = await db.collection('orders').limit(100).get();
-    // 按时间倒序排列
-    allOrders = res.data.reverse();
-
-    // 批量获取转账截图的临时访问链接
-    const fileList = allOrders.map(item => item.receiptFileID).filter(Boolean);
-    if (fileList.length > 0) {
-      const urlRes = await app.getTempFileURL({ fileList });
-      const urlMap = {};
-      urlRes.fileList.forEach(f => { urlMap[f.fileID] = f.tempFileURL; });
-      allOrders.forEach(item => { item.imgUrl = urlMap[item.receiptFileID] || ''; });
+    const container = document.getElementById('orderList');
+    container.innerHTML = '正在从 Google 表格加载订单，请稍候...';
+    try {
+      const res = await fetch(GOOGLE_SCRIPT_URL);
+      allOrders = await res.json();
+      renderList();
+    } catch (err) {
+      container.innerHTML = '<p style="color:red;">加载失败，请确认 Apps Script 已发布新版本：' + err.message + '</p>';
     }
-    renderList();
   }
 
   function renderList() {
     const kw = document.getElementById('searchInput').value.trim();
-    const filtered = allOrders.filter(o => 
-      !kw || (o.phone && o.phone.includes(kw)) || (o.verifyCode && o.verifyCode.includes(kw)) || (o.name && o.name.includes(kw))
+    const filtered = allOrders.filter(o =>
+      !kw ||
+      (o.phone && o.phone.includes(kw)) ||
+      (o.verifyCode && o.verifyCode.includes(kw)) ||
+      (o.name && o.name.includes(kw))
     );
 
     const container = document.getElementById('orderList');
     if (filtered.length === 0) {
-      container.innerHTML = '<p style="text-align:center;color:#888;">暂无匹配订单</p>';
+      container.innerHTML = '<p style="text-align:center;color:#888;padding:30px 0;">暂无匹配订单</p>';
       return;
     }
 
@@ -91,31 +84,61 @@
 
       return `
         <div class="order-card">
-          <div style="display:flex;justify-content:space-between;">
-            <b>${o.name}（${o.phone}）</b>
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <b style="font-size:16px;">${o.name}（${o.phone}）</b>
             <span class="tag ${tagClass}">${o.status}</span>
           </div>
-          <div style="font-size:14px;color:#444;margin-top:6px;">
-            品种：<b>${o.seedType}</b> × ${o.qty}袋 ｜ 应收：<b>¥${o.totalPrice}</b><br>
+          <div style="font-size:14px;color:#444;margin-top:8px;line-height:1.6;">
+            品种：<b>${o.seedType}</b> × ${o.qty}袋 ｜ 应收：<b style="color:#2e7d32;">¥${o.totalPrice}</b><br>
             核销码：<b style="color:#d32f2f;font-size:16px;">${o.verifyCode}</b><br>
             地址：${o.address}<br>
             时间：${o.createTime}
           </div>
-          ${o.imgUrl ? `<div><a href="${o.imgUrl}" target="_blank"><img src="${o.imgUrl}" class="receipt-img" title="点击查看大图"></a></div>` : ''}
+          ${o.imgUrl && o.imgUrl.startsWith('http') ? `
+            <div>
+              <a href="${o.imgUrl}" target="_blank">
+                <img src="${o.imgUrl}" class="receipt-img" title="点击查看大图">
+              </a>
+              <div style="font-size:12px;color:#888;">👆 点击图片可放大核对转账细节</div>
+            </div>
+          ` : ''}
           <div class="btn-group">
-            ${o.status === '待核对收款' ? `<button class="btn-approve" onclick="updateStatus('${o._id}', '已收款待提货')">1. 确认到账</button>` : ''}
-            ${o.status !== '已核销' ? `<button class="btn-verify" onclick="updateStatus('${o._id}', '已核销')">2. 确认提货核销</button>` : ''}
+            ${o.status === '待核对收款' || o.status === '待核销' ? `
+              <button class="btn-approve" onclick="updateStatus(this, ${o.rowIndex}, '已收款待提货')">1. 确认到账</button>
+            ` : ''}
+            ${o.status !== '已核销' ? `
+              <button class="btn-verify" onclick="updateStatus(this, ${o.rowIndex}, '已核销')">2. 确认提货核销</button>
+            ` : ''}
           </div>
         </div>
       `;
     }).join('');
   }
 
-  async function updateStatus(id, newStatus) {
-    if (!confirm(`确定将状态改为【${newStatus}】吗？`)) return;
-    await db.collection('orders').doc(id).update({ status: newStatus });
-    alert('操作成功！');
-    loadOrders();
+  async function updateStatus(btn, rowIndex, newStatus) {
+    if (!confirm(`确定将此订单状态改为【${newStatus}】吗？`)) return;
+    btn.disabled = true;
+    btn.innerText = '正在更新...';
+
+    try {
+      await fetch(GOOGLE_SCRIPT_URL, {
+        method: 'POST',
+        mode: 'no-cors',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({
+          action: 'updateStatus',
+          rowIndex: rowIndex,
+          newStatus: newStatus
+        })
+      });
+      setTimeout(() => {
+        alert('操作成功！');
+        loadOrders();
+      }, 1000);
+    } catch (err) {
+      alert('操作失败：' + err.message);
+      btn.disabled = false;
+    }
   }
 </script>
 </body>
