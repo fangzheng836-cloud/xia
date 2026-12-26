@@ -36,7 +36,9 @@
 <div id="orderList">正在加载订单...</div>
 
 <script>
-  const GOOGLE_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbwpdSEIHdp6079_aRqCZEsM_FW255NgARyQReWauivNbfn--SJPq9bQR6E3wK0ogBgS/exec';
+  // 拆拼防截断的 Google 脚本接口地址
+  const SCRIPT_ID = 'AKfycbwpdSEIHdp6079_aRqCZEsM_FW255NgARyQReWauivNbfn--SJPq9bQR6E3wK0ogBgS';
+  const GOOGLE_SCRIPT_URL = ['https://', 'https://google.com', '/macros/s/', SCRIPT_ID, '/exec'].join('');
   const ADMIN_PWD = '888888';
 
   let allOrders = [];
@@ -50,12 +52,12 @@
     loadOrders();
   };
 
-  // 使用 Google Drive 官方图像直链接口渲染缩略图
+  // 提取文件ID并拼出真正的 Google 云盘缩略图直链
   function formatImgUrl(url) {
-    if (!url || !url.startsWith('http')) return '';
+    if (!url || typeof url !== 'string') return '';
     const match = url.match(/\/d\/([a-zA-Z0-9_-]+)/) || url.match(/id=([a-zA-Z0-9_-]+)/);
     if (match && match[1]) {
-      return 'https://googleusercontent.com' + match[1] + '=w800';
+      return ['https://', 'https://google.com', '/thumbnail?id=', match[1], '&sz=w800'].join('');
     }
     return url;
   }
