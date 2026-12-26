@@ -50,14 +50,25 @@
     loadOrders();
   };
 
-  // 正确的 Google Drive 缩略图转换规则
+  // 使用 Google Drive 官方图像直链接口渲染缩略图
   function formatImgUrl(url) {
     if (!url || !url.startsWith('http')) return '';
     const match = url.match(/\/d\/([a-zA-Z0-9_-]+)/) || url.match(/id=([a-zA-Z0-9_-]+)/);
     if (match && match[1]) {
-      return 'https://google.com' + match[1] + '&sz=w800';
+      return 'https://googleusercontent.com' + match[1] + '=w800';
     }
     return url;
+  }
+
+  // 强制转换为北京时间（UTC+8）
+  function formatBeijingTime(timeStr) {
+    if (!timeStr) return '';
+    const date = new Date(timeStr);
+    if (isNaN(date.getTime())) return timeStr;
+    return date.toLocaleString('zh-CN', {
+      timeZone: 'Asia/Shanghai',
+      hour12: false
+    }) + ' (北京时间)';
   }
 
   async function loadOrders() {
@@ -92,7 +103,7 @@
       if (o.status === '已收款待提货') tagClass = 'tag-paid';
       if (o.status === '已核销') tagClass = 'tag-done';
       const displayImg = formatImgUrl(o.imgUrl);
-      const localTime = o.createTime ? new Date(o.createTime).toLocaleString() : '';
+      const beijingTime = formatBeijingTime(o.createTime);
 
       return `
         <div class="order-card">
@@ -104,7 +115,7 @@
             品种：<b>${o.seedType}</b> × ${o.qty}袋 ｜ 应收：<b style="color:#2e7d32;">¥${o.totalPrice}</b><br>
             核销码：<b style="color:#d32f2f;font-size:16px;">${o.verifyCode}</b><br>
             地址：${o.address}<br>
-            时间：${localTime}
+            时间：${beijingTime}
           </div>
           ${displayImg ? `
             <div>
